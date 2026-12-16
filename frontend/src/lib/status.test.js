@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { artifactLine, chatLine, lastSyncLine, memoryLine, nextButton, selectionLine, skillLine, progress, pullLine, pushLine, timeLeft, verifyLine } from './status.js';
+import { artifactLine, chatLine, lastSyncLine, memoryLine, nextButton, selectionLine, skillLine, skillOutcome, progress, pullLine, pushLine, timeLeft, verifyLine } from './status.js';
+
+it('keeps skill retries separate from project uploads', () => {
+  expect(skillOutcome({ status: 'completed', result: { skills: 1 } })).toBe('1 skill uploaded.');
+  expect(skillOutcome({ status: 'completed', result: { skills: 0, failed: [{}], conflicts: ['x'] } })).toContain('1 failed. Choose Send skills only to retry. 1 conflict skipped.');
+  for (const status of ['needs_login', 'paused']) expect(skillOutcome({ status })).toContain('Send skills only');
+});
 
 const base = {
   source: { org: 's', org_name: 'Personal', saved_login: true },
@@ -137,6 +143,7 @@ describe('before the first pull', () => {
 });
 
 describe('skillLine', () => {
+  it('reports conflicts when the other skills are sent', () => expect(skillLine(s({ skills: 2, skills_sent: 1, skills_pending: 0, skills_failed: 0, skills_conflicts: 1 }))).toContain('1 conflict.'));
   it('before pull', () => expect(skillLine(s({ skills: 0, pull_complete: false, pull_done: 0, pull_total: 0 }))).toBe('Pull first. Only your own skills are copied, not the built-in ones.'));
   it('none', () => expect(skillLine(s({ skills: 0 }))).toBe('No personal skills found. Built-in skills are not copied.'));
   it('waiting', () => expect(skillLine(s({ skills: 5, skills_sent: 1, skills_pending: 4 }))).toBe('5 personal skills found. 1 sent, 4 waiting.'));

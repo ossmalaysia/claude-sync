@@ -327,6 +327,9 @@ func (r *pushRun) item(label string, it *store.ItemState, sha string, write func
 // touch records that the current project changed in the target, and drops
 // its last check so it is not shown as verified.
 func (r *pushRun) touch() error {
+	if r.current == "" { // A skill upload belongs to the account.
+		return nil
+	}
 	if r.touched == nil {
 		r.touched = map[string]bool{}
 	}

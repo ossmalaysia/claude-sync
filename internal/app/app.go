@@ -32,7 +32,7 @@ type Emitter func(ctx context.Context, event string, data any)
 
 // Version is shown in the app. Release builds set it from the git tag:
 // -ldflags "-X github.com/ossmalaysia/claude-sync/internal/app.Version=v0.1.0".
-var Version = "v0.1.5-dev"
+var Version = "v0.1.6-dev"
 
 // Version reports the build's version for display.
 func (a *App) Version() string { return Version }
@@ -494,6 +494,19 @@ type PushOutcome struct {
 // Push creates (or resumes creating) the selected projects in the target
 // org. org may be "" to use the remembered target org.
 func (a *App) Push(org string) (PushOutcome, error) {
+	return a.push(org, false)
+}
+
+// SendSkillsOnly uses the reviewed destination. Never accept an arbitrary org
+// from a stale confirmation dialog.
+func (a *App) SendSkillsOnly(target string) (PushOutcome, error) {
+	if saved, _ := a.orgOf("target"); target == "" || saved != target {
+		return PushOutcome{}, migrate.ErrOrgMismatch
+	}
+	return a.push(target, true)
+}
+
+func (a *App) push(org string, skillsOnly bool) (PushOutcome, error) {
 	org, err := a.resolveOrg("target", org)
 	if err != nil {
 		return PushOutcome{}, err
@@ -516,11 +529,16 @@ func (a *App) Push(org string) (PushOutcome, error) {
 	if err != nil {
 		return PushOutcome{}, err
 	}
-	sel, err := migrate.EffectiveSelection(a.st)
-	if err != nil {
-		return PushOutcome{}, err
+	var res migrate.PushResult
+	if skillsOnly {
+		res, err = migrate.PushSkillsOnly(ctx, claudeapi.New(s), a.st, state, org, a.opts, report)
+	} else {
+		sel, selectionErr := migrate.EffectiveSelection(a.st)
+		if selectionErr != nil {
+			return PushOutcome{}, selectionErr
+		}
+		res, err = migrate.Push(ctx, claudeapi.New(s), a.st, state, org, sel, a.opts, report)
 	}
-	res, err := migrate.Push(ctx, claudeapi.New(s), a.st, state, org, sel, a.opts, report)
 	a.dropIfGone("target", err)
 	status, err := jobStatus(err)
 	return PushOutcome{Result: res, Status: status}, err
@@ -639,11 +657,12 @@ type Status struct {
 	ArtifactsPending   int `json:"artifacts_pending"`    // in selected projects, not sent yet
 	ArtifactsNoProject int `json:"artifacts_no_project"` // from chats outside a project: local export only
 
-	Skills        int  `json:"skills"`         // personal skills in the source (built-in ones are not copied)
-	SkillsSent    int  `json:"skills_sent"`    // uploaded to (or already in) the target
-	SkillsPending int  `json:"skills_pending"` // pulled, not sent yet
-	SkillsFailed  int  `json:"skills_failed"`  // last upload failed; retried by the next push
-	TermsAccepted bool `json:"terms_accepted"` // the first-use notice was accepted
+	Skills          int  `json:"skills"`         // personal skills in the source (built-in ones are not copied)
+	SkillsSent      int  `json:"skills_sent"`    // uploaded to (or already in) the target
+	SkillsPending   int  `json:"skills_pending"` // pulled, not sent yet
+	SkillsConflicts int  `json:"skills_conflicts"`
+	SkillsFailed    int  `json:"skills_failed"`  // last upload failed; retried by the next push
+	TermsAccepted   bool `json:"terms_accepted"` // the first-use notice was accepted
 	// "What to copy" was saved at least once, and the kinds switched off there.
 	CopyReviewed  bool `json:"copy_reviewed"`
 	SkipArtifacts bool `json:"skip_artifacts"`
@@ -830,6 +849,8 @@ func (a *App) Status() (Status, error) {
 			s.SkillsSent++
 		case store.StatusFailed:
 			s.SkillsFailed++
+		case store.StatusConflict:
+			s.SkillsConflicts++
 		}
 	}
 	for _, ps := range state.Projects {

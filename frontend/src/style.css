@@ -82,6 +82,12 @@ select, input:not([type='checkbox']) { font: inherit; font-size: 13px; padding: 
 .small { font-size: 12px; margin: 4px 0; }
 .error { color: var(--alert); font-size: 13px; }
 .notice { font-size: 13px; border-left: 3px solid var(--brand); padding: 6px 10px; background: var(--surface); margin: 10px 0 0; }
+dialog { width: min(420px, 90vw); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 12px; padding: 22px; }
+dialog::backdrop { background: rgb(0 0 0 / 45%); }
+dialog h2 { margin: 0; font-size: 19px; }
+dialog p { overflow-wrap: anywhere; }
+dialog .next { justify-content: flex-end; margin-bottom: 0; }
+
 .panel { margin-top: 14px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; }
 .panel p { margin: 0 0 8px; }
 textarea { width: 100%; min-height: 140px; font: inherit; font-size: 12px; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: 6px; padding: 8px; margin-bottom: 8px; }

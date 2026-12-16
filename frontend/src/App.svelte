@@ -8,7 +8,7 @@
   import Where from './views/Where.svelte';
   import logo from './assets/logo.png';
   import { pullProgressText } from './lib/format.js';
-  import { artifactLine, chatLine, lastSyncLine, memoryLine, nextButton, selectionLine, skillLine, progress, pullLine, pushLine, verifyLine } from './lib/status.js';
+  import { artifactLine, chatLine, lastSyncLine, memoryLine, nextButton, selectionLine, skillLine, skillOutcome, progress, pullLine, pushLine, verifyLine } from './lib/status.js';
 
   // Everything shown comes from Status(), which the backend rebuilds from the
   // files on disk every poll. Nothing here depends on what was clicked before.
@@ -28,6 +28,25 @@
   let directions = $state([]);
   let preview = $state(null);
   let pendingSend = $state('');
+  let skillsDialog;
+  let skillsTarget = $state(null);
+
+  function confirmSkills() {
+    skillsTarget = { org: status.target.org, name: status.target.org_name || status.target.org };
+    skillsDialog.showModal();
+  }
+
+  function sendSkills() {
+    skillsDialog.close();
+    preview = null;
+    pendingSend = '';
+    window.scrollTo(0, 0);
+    return run('skills', async () => {
+      const out = await Go.SendSkillsOnly(skillsTarget.org);
+      notice = skillOutcome(out);
+      if (out.result?.conflicts?.length) log = [...log, ...out.result.conflicts];
+    });
+  }
   let update = $state(null);
   let checkingUpdate = $state(false);
   let updateMessage = $state('');
@@ -77,6 +96,7 @@
   const off = EventsOn('progress', (e) => {
     if (e.level !== 'info') log = [...log.slice(-200), e.message];
     else if (e.stage === 'pull') live = pullProgressText(e);
+    else if (e.stage === 'skills') live = e.total ? `Skill ${e.done + 1} of ${e.total}: ${e.message}` : e.message;
     else if (e.stage === 'verify') live = e.done < e.total ? `Checking ${e.done + 1} of ${e.total}: ${e.message}` : '';
     else live = `${e.done} of ${e.total} projects, now ${e.message}`;
   });
@@ -195,6 +215,7 @@
 
   const btn = $derived(status ? nextButton(status) : null);
   const locked = $derived(!!status?.job || !!busy);
+  const skillsReady = $derived(status?.pull_complete && status.copy_reviewed && status.target.org && status.skills > 0 && !status.skip_skills);
   const orgLabel = (a) => a.org_name || (a.org ? `Org ${a.org.slice(0, 8)}` : 'Not connected');
   const bad = $derived(verifyRows.filter((r) => !r.ok));
   const pct = $derived(status ? Math.round(progress(status) * 100) : 0);
@@ -213,6 +234,16 @@
     };
   });
 </script>
+
+<dialog bind:this={skillsDialog} aria-labelledby="skills-title">
+  <h2 id="skills-title">Send skills only?</h2>
+  <p>Claude Sync will check your downloaded skills and send missing skills to <strong>{skillsTarget?.name}</strong>.</p>
+  <p class="muted">Existing skills stay unchanged. This skips projects, chats, artifacts and memory.</p>
+  <div class="next">
+    <button onclick={() => skillsDialog.close()}>Cancel</button>
+    <button class="primary" onclick={sendSkills} disabled={locked || !skillsReady || skillsTarget?.org !== status?.target.org}>Send skills</button>
+  </div>
+</dialog>
 
 <div class="shell">
   <header class="masthead">
@@ -291,7 +322,7 @@
 
       <div class="next">
         {#if status.job_here}
-          <button class="primary" disabled>{btn.label}</button>
+          <button class="primary" disabled>{busy === 'skills' ? 'Sending skills…' : btn.label}</button>
           <button onclick={() => Go.StopJob()}>Stop</button>
         {:else if status.job}
           <button class="primary" disabled>{btn.label}</button>
@@ -304,12 +335,16 @@
         {:else}
           <span class="verified">{btn.label}</span>
         {/if}
+        {#if skillsReady && !status.job}
+          <button onclick={confirmSkills} disabled={locked}>Send skills only</button>
+        {/if}
       </div>
       {#if lastSyncLine(status) && !status.job}<p class="muted small">{lastSyncLine(status)}</p>{/if}
-      {#if status.job_here}<p class="muted small">Stopping is safe. Everything done so far is saved and Resume continues from there.</p>{/if}
+      {#if status.job_here}<p class="muted small">Progress is saved. To continue, choose {busy === 'skills' ? 'Send skills only' : 'Resume'}.</p>{/if}
       {#if live}<p class="muted small">{live}</p>{/if}
       {#if error}<p class="error">{error}</p>{/if}
       {#if status.error}<p class="error">{status.error}</p>{/if}
+      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
       {#if status.pull_complete && status.target.org}
         <div class="panel">
           <button onclick={actions.preview} disabled={locked}>Preview changes</button>
@@ -343,7 +378,6 @@
           {/if}
         </div>
       {/if}
-      {#if notice}<p class="notice">{notice}</p>{/if}
 
       <ol class="steps">
         <li class={rowState.pull}>
@@ -388,13 +422,15 @@
             {#if status.chat_choice !== 'include' && status.chats_in_projects}<button class="link" onclick={openSettings}>Change</button>{/if}
           </div>
         </li>
-        <li class={!status.skills || status.skip_skills ? 'todo' : status.skills_pending || status.skills_failed ? 'active' : 'done'}>
+        <li class={!status.skills || status.skip_skills ? 'todo' : status.skills_pending || status.skills_failed || status.skills_conflicts ? 'active' : 'done'}>
           <span class="mark" aria-hidden="true"></span>
           <div>
             <b>Skills</b><span>{skillLine(status)}</span>
             {#if status.skip_skills}<button class="link" onclick={openSettings}>Change</button>{/if}
           </div>
-          <span></span>
+          {#if skillsReady}
+            <button onclick={confirmSkills} disabled={locked}>Send skills only</button>
+          {/if}
         </li>
         <li class={rowState.verify}>
           <span class="mark" aria-hidden="true"></span>

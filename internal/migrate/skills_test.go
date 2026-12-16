@@ -136,3 +136,51 @@ func TestSkillWithDifferentContentsIsConflict(t *testing.T) {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 }
+
+func TestSkillsOnlyDuplicateSourceNames(t *testing.T) {
+	for _, same := range []bool{true, false} {
+		st := newTestStore(t)
+		second := "different"
+		if same {
+			second = "original"
+		}
+		for id, data := range map[string]string{"a": "original", "b": second} {
+			if err := st.SaveSkill(store.SkillMeta{ID: id, Name: "example"}, []byte(data)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		state := &store.State{}
+		api := newFakeAPI()
+		for run := 0; run < 2; run++ {
+			res, err := PushSkillsOnly(context.Background(), api, st, state, "org", testOpts(), nil)
+			if err != nil || api.count("UploadSkill") != 1 || len(res.Touched) != 0 || len(res.Failed) != 0 {
+				t.Fatalf("same=%v run=%d result=%+v err=%v", same, run, res, err)
+			}
+			if same && (len(res.Conflicts) != 0 || state.Skills["a"].Status != store.StatusDone || state.Skills["b"].Status != store.StatusDone) {
+				t.Fatal("identical packages must share one upload")
+			}
+			if !same && len(res.Conflicts) != 1 {
+				t.Fatal("different packages must conflict")
+			}
+		}
+	}
+}
+
+func TestSkillsOnlyGuards(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.SaveSkill(store.SkillMeta{ID: "a", Name: "example"}, []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	state := &store.State{TargetOrg: "org"}
+	api := newFakeAPI()
+	if _, err := PushSkillsOnly(context.Background(), api, st, state, "other", testOpts(), nil); err != ErrOrgMismatch {
+		t.Fatal(err)
+	}
+	setSettings(t, st, func(s *store.Settings) { s.SkipSkills = true })
+	if _, err := PushSkillsOnly(context.Background(), api, st, state, "org", testOpts(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(api.calls) != 0 {
+		t.Fatalf("unexpected calls %v", api.calls)
+	}
+}

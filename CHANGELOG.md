@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 (2026-12-16)
+
+- **Send skills only** transfers downloaded personal skills without sending projects, chats, artifacts or memory. Project conflicts and selections do not block this action.
+- Claude Sync uploads identical skills with the same name once. It reports different contents as a conflict and preserves the existing target skill.
+- Skill transfers show their own progress and leave project verification results unchanged.
+
 ## 0.1.5 (2026-10-14)
 
 - Saved sync directions with isolated downloads, selections and progress; reverse direction reuses opposite browser logins and inverts saved project/document/file mappings.

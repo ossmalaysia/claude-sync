@@ -658,3 +658,51 @@ func TestDisabledUnassignedDestinationRemainsVisibleForVerification(t *testing.T
 		})
 	}
 }
+
+func TestSendSkillsOnlyIgnoresSelectedProjectsAndUnassignedChats(t *testing.T) {
+	uploads := 0
+	a, _ := newTestApp(t, &fakeSession{handle: func(method, path string) (int, string) {
+		switch {
+		case method == "GET" && strings.HasSuffix(path, "/skills/list-skills"):
+			return 200, `{"skills":[]}`
+		case method == "UPLOAD" && strings.Contains(path, "/skills/upload-skill?overwrite=false"):
+			uploads++
+			return 200, "{}"
+		default:
+			t.Fatalf("unexpected call %s %s", method, path)
+			return 500, ""
+		}
+	}})
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(a.SetOrg("target", "team", "Example Team"))
+	check(a.SaveCopySettings(CopySettings{UnassignedChats: true, Chats: true, Artifacts: true, Skills: true, Memory: true}))
+	check(a.st.SaveChat(store.ChatRecord{UUID: "chat", Transcript: "outside a project"}))
+	check(a.st.SaveProject(store.ProjectMeta{UUID: "selected", Name: "New project"}))
+	check(a.st.SaveProject(store.ProjectMeta{UUID: "recent", Name: "Not yet in selection"}))
+	check(a.st.SaveSelection(map[string]bool{"selected": true}))
+	state, err := a.st.LoadState()
+	check(err)
+	state.Project("selected").Status = store.StatusConflict
+	check(a.st.SaveState(state))
+	check(a.st.SaveSkill(store.SkillMeta{ID: "sample", Name: "sample"}, []byte("skill")))
+	if _, err := a.SendSkillsOnly("wrong"); err == nil {
+		t.Fatal("accepted stale target")
+	}
+	out, err := a.SendSkillsOnly("team")
+	check(err)
+	if uploads != 1 || out.Status != "completed" || out.Result.Skills != 1 || len(out.Result.Touched) != 0 || len(out.Result.Conflicts) != 0 {
+		t.Fatalf("uploads=%d result=%+v", uploads, out)
+	}
+	sel, err := a.st.LoadSelection()
+	check(err)
+	state, err = a.st.LoadState()
+	check(err)
+	if len(sel) != 1 || !sel["selected"] || len(state.Projects) != 1 || state.Project("selected").Status != store.StatusConflict || state.Skills["sample"].Status != store.StatusDone {
+		t.Fatalf("selection=%v state=%+v", sel, state)
+	}
+}

@@ -39,7 +39,7 @@ var (
 
 // Event is a progress/log message for the UI or CLI.
 type Event struct {
-	Stage   string `json:"stage"` // "pull" | "push" | "verify"
+	Stage   string `json:"stage"` // "pull" | "push" | "skills" | "verify"
 	Done    int    `json:"done"`
 	Total   int    `json:"total"`
 	Level   string `json:"level"` // "info" | "warn" | "error"

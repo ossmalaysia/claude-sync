@@ -151,6 +151,17 @@ projects**, or "Not copied" on a row you switched off, with a way to change it.
    target account in the background; it appears under Settings, Memory after a
    few minutes.
 
+### Send skills only
+
+After the download, enable **Your own skills** in **Settings** and save your choices.
+Connect the target account. Click **Send skills only** near the top or in the **Skills** row.
+Check the target name and click **Send skills**.
+
+This action uses the downloaded packages and skips projects, chats, artifacts and memory.
+Your project selection stays unchanged. You can use this action even if projects have conflicts.
+Identical packages with the same name share one upload. Claude Sync never overwrites an existing skill.
+If a transfer stops, click **Send skills only** again to continue.
+
 ## 6. Keep them in sync
 
 ![Everything sent and verified](images/done.png)

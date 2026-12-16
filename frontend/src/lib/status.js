@@ -174,6 +174,16 @@ export function selectionLine(s) {
   return line;
 }
 
+export function skillOutcome({ status, result }) {
+  if (status === 'needs_login') return 'The target login expired. Choose Send skills only again and sign in.';
+  if (status === 'paused') return 'Skill transfer stopped. Choose Send skills only to continue.';
+  const parts = [`${plural(result.skills, 'skill')} uploaded.`];
+  if (result.failed?.length) parts.push(`${result.failed.length} failed. Choose Send skills only to retry.`);
+  if (result.conflicts?.length) parts.push(`${plural(result.conflicts.length, 'conflict')} skipped. See the log below.`);
+  if (!result.skills && !result.failed?.length && !result.conflicts?.length) return 'No new skills to send.';
+  return parts.join(' ');
+}
+
 // skillLine describes personal skills: only skills the user made or added are
 // copied, never Anthropic's built-in skills.
 export function skillLine(s) {
@@ -181,6 +191,7 @@ export function skillLine(s) {
   if (!s.skills) return 'No personal skills found. Built-in skills are not copied.';
   const found = `${plural(s.skills, 'personal skill')} found.`;
   if (s.skip_skills) return offLine(found, s.skills_sent);
+  if (s.skills_conflicts) return `${found} ${s.skills_sent} sent, ${s.skills_pending} waiting, ${s.skills_failed} failed, ${plural(s.skills_conflicts, 'conflict')}.`;
   if (s.skills_failed) return `${found} ${s.skills_sent} sent, ${s.skills_failed} failed. Retry sends ${s.skills_failed === 1 ? 'it' : 'them'} again.`;
   if (!s.skills_pending) return `${found} ${s.skills_sent ? 'All sent.' : 'None sent yet.'}`;
   return `${found} ${s.skills_sent} sent, ${s.skills_pending} waiting.`;

@@ -50,15 +50,27 @@ func pullSkills(ctx context.Context, api API, st *store.Store, org string, opts 
 	return nil
 }
 
-// pushSkills uploads each pulled skill once. A skill whose name already
-// exists in the target (for example uploaded by hand) is adopted as sent
-// rather than uploaded again, since uploads never overwrite. Nothing is
-// uploaded while the user has skills switched off.
+// PushSkillsOnly bypasses project selection, including the optional destination
+// for chats outside projects. It shares the normal skill checks and checkpoints.
+func PushSkillsOnly(ctx context.Context, api API, st *store.Store, state *store.State, org string, opts Options, report Reporter) (PushResult, error) {
+	var res PushResult
+	if org == "" || (state.TargetOrg != "" && state.TargetOrg != org) {
+		return res, ErrOrgMismatch
+	}
+	r := &pushRun{ctx: ctx, api: api, st: st, state: state, org: org, opts: opts, report: report, res: &res}
+	err := r.pushSkills()
+	return res, err
+}
+
+// pushSkills checks the target before uploading and never overwrites skills.
 func (r *pushRun) pushSkills() error {
 	settings, err := r.st.LoadSettings()
 	if err != nil || settings.SkipSkills {
 		return err
 	}
+	r.project, r.current = "Skills", ""
+	r.state.TargetOrg = r.org
+	r.report.emit(Event{Stage: "skills", Level: "info", Message: "Checking target skills…"})
 	if err := r.reconcileSkills(); err != nil {
 		return err
 	}
@@ -99,8 +111,14 @@ func (r *pushRun) pushSkills() error {
 	for _, s := range existing {
 		have[s.Name] = true
 	}
-	r.project = "Skills"
-	for _, sk := range pending {
+	// Multiple source IDs can represent the same skill. Only reuse an upload
+	// after its name and package contents both match.
+	uploaded := make(map[string]string)
+	for i, sk := range pending {
+		if err := r.ctx.Err(); err != nil {
+			return err
+		}
+		r.report.emit(Event{Stage: "skills", Done: i, Total: len(pending), Level: "info", Message: sk.Name})
 		it := r.state.Skills[sk.ID]
 		if it == nil {
 			it = &store.ItemState{}
@@ -128,6 +146,18 @@ func (r *pushRun) pushSkills() error {
 		if err != nil {
 			return err
 		}
+		if previous, ok := uploaded[name]; ok {
+			if previous == sha {
+				it.Status, it.SHA, it.Error = store.StatusDone, sha, ""
+			} else {
+				conflict(it, "another source skill has the same name and different files")
+				r.res.Conflicts = append(r.res.Conflicts, "Skills: "+name+": "+it.Error)
+			}
+			if err := r.save(); err != nil {
+				return err
+			}
+			continue
+		}
 		retry := false
 		if err := r.item("skill "+name, it, sha, func() (string, error) {
 			// An upload can take effect even when its reply is lost, and a
@@ -144,7 +174,7 @@ func (r *pushRun) pushSkills() error {
 		}
 		if it.Status == store.StatusDone {
 			r.res.Skills++
-			have[name] = true
+			uploaded[name] = sha
 		}
 	}
 	return nil
